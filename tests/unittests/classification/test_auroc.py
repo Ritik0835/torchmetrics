@@ -450,17 +450,39 @@ def test_valid_input_thresholds(recwarn, metric, thresholds):
     assert len(recwarn) == 0, "Warning was raised when it should not have been."
 
 
+@pytest.mark.parametrize("max_fpr", [0.5, 0.75])
+@pytest.mark.parametrize("thresholds", [[0.4, 0.7, 0.9], [0.9], [1.0]])
+def test_partial_auroc_incomplete_thresholds(max_fpr, thresholds):
+    """A partial ROC ending at or beyond the last sampled FPR should match including threshold zero."""
+    preds = torch.tensor([0.9, 0.7, 0.4, 0.1])
+    target = torch.tensor([1, 0, 1, 0])
+    expected = binary_auroc(preds, target, max_fpr=max_fpr, thresholds=[0.0, *thresholds])
+    torch.testing.assert_close(binary_auroc(preds, target, max_fpr=max_fpr, thresholds=thresholds), expected)
+    metric = BinaryAUROC(max_fpr=max_fpr, thresholds=thresholds)
+    metric.update(preds[:2], target[:2])
+    metric.update(preds[2:], target[2:])
+    torch.testing.assert_close(metric.compute(), expected)
+
+
+def test_partial_auroc_max_fpr_rounds_to_one():
+    """A cutoff that rounds to one in float32 should include the entire curve."""
+    preds = torch.tensor([0.9, 0.7, 0.4, 0.1])
+    target = torch.tensor([1, 0, 1, 0])
+    torch.testing.assert_close(binary_auroc(preds, target, max_fpr=1 - 1e-9), binary_auroc(preds, target))
+
+
 @pytest.mark.parametrize("max_fpr", [None, 0.8, 0.5])
-def test_corner_case_max_fpr(max_fpr):
+@pytest.mark.parametrize("thresholds", [None, [0.9]])
+def test_corner_case_max_fpr(max_fpr, thresholds):
     """Check that metric returns 0 when one class is missing and `max_fpr` is set."""
     preds = torch.tensor([0.1, 0.2, 0.3, 0.4])
     target = torch.tensor([0, 0, 0, 0])
-    metric = BinaryAUROC(max_fpr=max_fpr)
+    metric = BinaryAUROC(max_fpr=max_fpr, thresholds=thresholds)
     assert metric(preds, target) == 0.0
 
     preds = torch.tensor([0.5, 0.6, 0.7, 0.8])
     target = torch.tensor([1, 1, 1, 1])
-    metric = BinaryAUROC(max_fpr=max_fpr)
+    metric = BinaryAUROC(max_fpr=max_fpr, thresholds=thresholds)
     assert metric(preds, target) == 0.0
 
 

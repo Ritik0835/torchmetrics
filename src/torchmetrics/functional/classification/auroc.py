@@ -87,13 +87,23 @@ def _binary_auroc_compute(
     pos_label: int = 1,
 ) -> Tensor:
     fpr, tpr, _ = _binary_roc_compute(state, thresholds, pos_label)
-    if max_fpr is None or max_fpr == 1 or fpr.sum() == 0 or tpr.sum() == 0:
+    if max_fpr is None or max_fpr == 1:
+        return _auc_compute_without_check(fpr, tpr, 1.0)
+
+    if isinstance(state, Tensor) and state.size(0):
+        # Custom thresholds may stop before max_fpr. At threshold zero all samples are predicted positive.
+        # Use the class counts so that a missing class still has a zero rate.
+        endpoint = (state[0].sum(dim=1) > 0).to(fpr)
+        fpr = torch.cat((fpr, endpoint[:1]))
+        tpr = torch.cat((tpr, endpoint[1:]))
+    if fpr.sum() == 0 or tpr.sum() == 0:
         return _auc_compute_without_check(fpr, tpr, 1.0)
 
     _device = fpr.device if isinstance(fpr, Tensor) else fpr[0].device
     max_area: Tensor = tensor(max_fpr, device=_device)
     # Add a single point at max_fpr and interpolate its tpr value
-    stop = torch.bucketize(max_area, fpr, out_int32=True, right=True)
+    # Use the first matching point so even a cutoff rounded to 1 has a valid upper bound.
+    stop = torch.searchsorted(fpr, max_area)
     weight = (max_area - fpr[stop - 1]) / (fpr[stop] - fpr[stop - 1])
     interp_tpr: Tensor = torch.lerp(tpr[stop - 1], tpr[stop], weight)
     tpr = torch.cat([tpr[:stop], interp_tpr.view(1)])
@@ -141,6 +151,8 @@ def binary_auroc(
         preds: Tensor with predictions
         target: Tensor with true labels
         max_fpr: If not ``None``, calculates standardized partial AUC over the range ``[0, max_fpr]``.
+            For partial AUC, if custom thresholds do not reach the requested false positive rate, the curve
+            is linearly interpolated toward the point where all predictions are positive.
         thresholds:
             Can be one of:
 

@@ -71,6 +71,8 @@ class BinaryAUROC(BinaryPrecisionRecallCurve):
 
     Args:
         max_fpr: If not ``None``, calculates standardized partial AUC over the range ``[0, max_fpr]``.
+            For partial AUC, if custom thresholds do not reach the requested false positive rate, the curve
+            is linearly interpolated toward the point where all predictions are positive.
         thresholds:
             Can be one of:
 
